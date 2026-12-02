@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+.venv/
+__pycache__/
+# Personal test scores, not for publishing
+bai*.*
