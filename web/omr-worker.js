@@ -43,6 +43,7 @@ async function boot() {
   };
   py.unpackArchive(await get("vendor/homr.zip"), "zip", { extractDir: "/app" });
   py.FS.writeFile("/app/onnxruntime.py", new Uint8Array(await get("ort_shim.py")));
+  py.FS.writeFile("/app/decoder_patch.py", new Uint8Array(await get("decoder_patch.py")));
   py.runPython(`
 import sys, types
 sys.path.insert(0, "/app")
@@ -74,6 +75,8 @@ def load_transformer():
     from homr.transformer.staff2score import Staff2Score
     config = Config()
     config.use_gpu_inference = False
+    import decoder_patch
+    decoder_patch.install(config)
     staff_parsing_tromr.inference = Staff2Score(config)
 `);
   stage("Đang nạp model tách ký hiệu…");

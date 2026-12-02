@@ -6,9 +6,6 @@ import js
 import numpy as np
 from pyodide.ffi import to_js
 
-_free: list[int] = []
-
-
 def _call(message: dict, buffers: list[bytes] = ()) -> tuple:
     reply = js.ortCall(json.dumps(message), to_js(list(buffers))).to_bytes()
     size = int.from_bytes(reply[:4], "little")
@@ -24,19 +21,15 @@ def get_available_providers():
 
 
 class OrtValue:
-    def __init__(self, array=None, ref=None):
-        self.array, self.ref = array, ref
+    def __init__(self, array):
+        self.array = array
 
     @staticmethod
     def ortvalue_from_numpy(array, device="cpu", device_id=0):
-        return OrtValue(array=array)
+        return OrtValue(array)
 
     def numpy(self):
         return self.array
-
-    def __del__(self):
-        if self.ref is not None:
-            _free.append(self.ref)
 
 
 class _Named:
@@ -49,7 +42,7 @@ class IOBinding:
         self.inputs, self.outputs, self.results = {}, [], []
 
     def bind_cpu_input(self, name, array):
-        self.inputs[name] = OrtValue(array=array)
+        self.inputs[name] = OrtValue(array)
 
     def bind_ortvalue_input(self, name, value):
         self.inputs[name] = value
@@ -82,28 +75,15 @@ class InferenceSession:
     def run_with_iobinding(self, iobinding):
         inputs, buffers = [], []
         for name, value in iobinding.inputs.items():
-            if value.ref is not None:
-                inputs.append({"name": name, "ref": value.ref})
-                continue
             array = np.ascontiguousarray(value.array)
-            inputs.append(
-                {"name": name, "buffer": len(buffers), "dtype": str(array.dtype), "dims": array.shape}
-            )
+            inputs.append({"name": name, "dtype": str(array.dtype), "dims": array.shape})
             buffers.append(array.tobytes())
-        freed = _free[:]
-        _free.clear()
-        # The cache goes straight back in as input, so it never needs to reach Python.
-        keep = [n for n in iobinding.outputs if n.startswith("cache_out")]
         header, data = _call(
-            {"op": "run", "session": self.id, "inputs": inputs, "outputs": iobinding.outputs,
-             "keep": keep, "free": freed},
+            {"op": "run", "session": self.id, "inputs": inputs, "outputs": iobinding.outputs},
             buffers,
         )
         results, at = [], 0
         for item in header:
-            if "ref" in item:
-                results.append(OrtValue(ref=item["ref"]))
-                continue
             part = data[at : at + item["bytes"]]
             at += item["bytes"]
             results.append(OrtValue(np.frombuffer(part, item["dtype"]).reshape(item["dims"])))

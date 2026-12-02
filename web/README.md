@@ -22,4 +22,5 @@ Mở http://localhost:8000. Đổi cổng: `python3 serve.py 8123`.
 ## Giấy phép
 
 - homr 0.7.1 và model: AGPL-3.0 (`vendor/homr-LICENSE.txt`, mã nguồn trong `vendor/homr.zip`)
+- `models/decoder_loop.onnx` là decoder của homr đã sửa cho chạy nhanh trong trình duyệt (trọng số giữ nguyên, cách sửa: `tools/make_decoder_loop.py` trong repo); `decoder_patch.py` gọi nó
 - Tiếng piano: Salamander Grand Piano, Alexander Holm, CC-BY
