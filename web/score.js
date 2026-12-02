@@ -12,7 +12,7 @@ const STEPS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 export function parseScore(xml) {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
-  if (doc.documentElement.tagName !== "score-partwise") throw new Error("Không phải MusicXML score-partwise");
+  if (doc.documentElement.tagName !== "score-partwise") throw new Error("Not a score-partwise MusicXML file");
   const measures = [];
   kids(doc.documentElement, "part").forEach((part, p) => readPart(part, p, measures));
   const first = measures[0];

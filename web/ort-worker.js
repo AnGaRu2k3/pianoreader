@@ -29,7 +29,7 @@ self.onmessage = ({ data: { port, buffer } }) => {
 
 async function create({ url }) {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`Không tải được ${url} (${response.status})`);
+  if (!response.ok) throw new Error(`Could not load ${url} (${response.status})`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   // Image models: GPU (segmentation measured 6 s -> 1.3 s per page). Decoder: CPU, its
   // hundreds of small steps were about 6x slower on the GPU, and the CPU-only build is faster.
@@ -41,7 +41,7 @@ async function create({ url }) {
     session = await ort.InferenceSession.create(bytes, { executionProviders: [useGpu ? "webgpu" : "wasm"] });
   } catch (e) {
     if (!useGpu) throw e;
-    console.warn("WebGPU không dùng được, chuyển sang CPU:", e.message);
+    console.warn("WebGPU is not usable, switching to CPU:", e.message);
     session = await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
   }
   sessions.push({ session, ort });

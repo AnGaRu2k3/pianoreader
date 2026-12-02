@@ -22,7 +22,7 @@ export class Player {
     this.ctx ??= new AudioContext();
     this.samples ??= Promise.all(Object.entries(NAMES).map(async ([name, pitch]) => {
       const r = await fetch(`${SAMPLES}${name}.mp3`);
-      if (!r.ok) throw new Error(`Không tải được tiếng piano ${name}`);
+      if (!r.ok) throw new Error(`Could not load piano sample ${name}`);
       return { pitch, buffer: await this.ctx.decodeAudioData(await r.arrayBuffer()) };
     })).catch((e) => { this.samples = null; throw e; });
     this.bank = await this.samples;

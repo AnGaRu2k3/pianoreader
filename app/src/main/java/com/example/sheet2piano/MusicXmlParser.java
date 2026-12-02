@@ -49,12 +49,12 @@ final class MusicXmlParser {
         builder.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
         Element root = builder.parse(new ByteArrayInputStream(data)).getDocumentElement();
         if (!root.getTagName().equals("score-partwise"))
-            throw new IOException("Không phải MusicXML score-partwise: <" + root.getTagName() + ">");
+            throw new IOException("Not a score-partwise MusicXML file: <" + root.getTagName() + ">");
         List<Measure> measures = new ArrayList<>();
         int partIndex = 0;
         for (Element part : children(root, "part")) readPart(part, partIndex++, measures);
         Score score = flatten(measures, partIndex);
-        if (score.notes.isEmpty()) throw new IOException("Không tìm thấy nốt nhạc nào");
+        if (score.notes.isEmpty()) throw new IOException("No notes found");
         return score;
     }
 
@@ -255,7 +255,7 @@ final class MusicXmlParser {
                 if (!name.startsWith("META-INF/") && (name.endsWith(".xml") || name.endsWith(".musicxml"))) return readAll(zip);
             }
         }
-        throw new IOException("File .mxl không chứa MusicXML");
+        throw new IOException("The .mxl file contains no MusicXML");
     }
 
     private static byte[] readAll(InputStream in) throws IOException {
@@ -263,7 +263,7 @@ final class MusicXmlParser {
         byte[] buf = new byte[8192];
         for (int n; (n = in.read(buf)) > 0; ) {
             out.write(buf, 0, n);
-            if (out.size() > MAX_BYTES) throw new IOException("File quá lớn");
+            if (out.size() > MAX_BYTES) throw new IOException("File is too large");
         }
         return out.toByteArray();
     }

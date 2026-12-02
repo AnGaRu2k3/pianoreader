@@ -21,7 +21,7 @@ function refresh() {
   const ready = !!player.score;
   for (const id of ["play", "stop", "seek", "view"]) $(id).disabled = !ready;
   $("play-icon").setAttribute("d", player.playing ? PAUSE : PLAY);
-  $("play").setAttribute("aria-label", player.playing ? "Tạm dừng" : "Phát");
+  $("play").setAttribute("aria-label", player.playing ? "Pause" : "Play");
   $("seek").value = ready ? (1000 * player.position) / player.score.length : 0;
   const spb = 60 / player.bpm;
   $("time").textContent = ready ? `${clockText(player.position * spb)} / ${clockText(player.score.length * spb)}` : "0:00 / 0:00";
@@ -31,7 +31,7 @@ function refresh() {
 function startEngine() {
   omr = new Worker("omr-worker.js", { type: "module" });
   const ort = new Worker("ort-worker.js", { type: "module" });
-  omr.onerror = ort.onerror = (e) => fail("Không khởi động được: " + (e.message || "lỗi tải thư viện, kiểm tra mạng rồi tải lại trang"));
+  omr.onerror = ort.onerror = (e) => fail("Could not start: " + (e.message || "a library failed to load, check your connection and reload the page"));
   omr.onmessage = ({ data }) => {
     if (data.type === "buffer") {
       const channel = new MessageChannel();
@@ -41,14 +41,14 @@ function startEngine() {
       if (!clock) setStatus(data.text);
     } else if (data.type === "ready") {
       engineReady = true;
-      if (!clock) setStatus("Sẵn sàng. Hãy chọn ảnh sheet nhạc.");
+      if (!clock) setStatus("Ready. Choose a sheet music image.");
     } else if (data.type === "log") {
       console.log(data.text);
       const m = /Running TrOmr inference on staff image (\d+)/.exec(data.text);
-      if (m) staff = `, đang đọc dòng ${Number(m[1]) + 1}`;
+      if (m) staff = `, reading staff ${Number(m[1]) + 1}`;
     } else if (data.type === "error") {
       console.error(data.text);
-      fail("Không nhận dạng được: " + data.text.trim().split("\n").pop());
+      fail("Could not recognize the image: " + data.text.trim().split("\n").pop());
     } else {
       finish();
       showScore(data.xml);
@@ -72,7 +72,7 @@ async function showScore(xml) {
   try {
     const score = parseScore(xml);
     player.load(score);
-    setStatus(`Xong sau ${Math.round((Date.now() - startedAt) / 1000)} giây: ${score.notes.length} nốt.`);
+    setStatus(`Done in ${Math.round((Date.now() - startedAt) / 1000)} seconds: ${score.notes.length} notes.`);
     osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay("sheet", { autoResize: true, autoBeam: true, drawTitle: false, drawPartNames: false });
     $("sheet").replaceChildren();
     await osmd.load(xml);
@@ -80,7 +80,7 @@ async function showScore(xml) {
     if (!$("paper").hidden) osmd.render();
   } catch (e) {
     console.error(e);
-    setStatus("Lỗi khi hiện bản nhạc: " + e.message, true);
+    setStatus("Could not show the score: " + e.message, true);
   }
 }
 
@@ -103,7 +103,7 @@ $("file").onchange = async () => {
   $("file").disabled = true;
   startedAt = Date.now();
   staff = "";
-  const show = () => setStatus(`${engineReady ? "Đang nhận dạng" : "Đang tải nốt thư viện rồi nhận dạng"}… ${Math.round((Date.now() - startedAt) / 1000)} giây${staff}`);
+  const show = () => setStatus(`${engineReady ? "Recognizing" : "Finishing library downloads, then recognizing"}… ${Math.round((Date.now() - startedAt) / 1000)} seconds${staff}`);
   clock = setInterval(show, 1000);
   show();
   const image = await file.arrayBuffer();
@@ -142,6 +142,6 @@ refresh();
 if (self.crossOriginIsolated) {
   startEngine();
 } else {
-  setStatus("Hãy mở trang bằng serve.py (http://localhost:8000), không mở trực tiếp file HTML.", true);
+  setStatus("Open this page through serve.py (http://localhost:8000), not the HTML file directly.", true);
   $("file").disabled = true;
 }

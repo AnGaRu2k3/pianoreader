@@ -12,7 +12,7 @@ cd sheet2piano
 python3 web/serve.py 8123
 ```
 
-Mở http://localhost:8123, đợi "Sẵn sàng", bấm **Chọn ảnh**, nhận dạng xong thì bấm **Phát** (hoặc phím cách).
+Mở http://localhost:8123, đợi "Ready", bấm **Choose image**, nhận dạng xong thì bấm **Play** (hoặc phím cách).
 
 - Chưa có `python3`: chạy `xcode-select --install`.
 - Không mở thẳng `web/index.html`: cần header COOP/COEP do `serve.py` gửi để có SharedArrayBuffer.
@@ -97,7 +97,7 @@ Các phiên bản trên lấy từ `.venv` Windows (Python 3.14.6). Python có s
 
 Đã kiểm tra trên Windows ngày 02/12/2026:
 
-- Server chạy, trang load, `crossOriginIsolated` bật, engine nạp xong tới "Sẵn sàng".
+- Server chạy, trang load, `crossOriginIsolated` bật, engine nạp xong tới "Ready".
 - Console chỉ có cảnh báo ONNX Runtime về phân bổ node (bị hiện là error), không chặn khởi động.
 
 Chưa kiểm tra trong lần này: nhận dạng một ảnh từ đầu tới cuối, phát nhạc, build và test Android, mọi thứ trên Mac.
@@ -106,6 +106,6 @@ Mã không có TODO/FIXME và repo chưa ghi kế hoạch tính năng tiếp the
 
 Việc nên làm đầu tiên trên Mac:
 
-1. Chạy theo mục 1, xem có tới "Sẵn sàng" không.
-2. Chọn một ảnh sheet, kiểm tra nhận dạng, phát, nút **Xem sheet**.
+1. Chạy theo mục 1, xem có tới "Ready" không.
+2. Chọn một ảnh sheet, kiểm tra nhận dạng, phát, nút **View sheet**.
 3. Ghi lại thời gian nhận dạng trên Mac rồi mới quyết định có đổi số luồng hay GPU/CPU.

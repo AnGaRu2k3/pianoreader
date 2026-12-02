@@ -39,12 +39,12 @@ public class MainActivity extends Activity {
         status.setTextSize(18);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, 0, 0, pad);
-        status.setText("Chọn file MusicXML (.musicxml, .xml, .mxl)");
+        status.setText("Choose a MusicXML file (.musicxml, .xml, .mxl)");
         root.addView(status);
-        addButton(root, "Mở file", this::openPicker);
-        addButton(root, "Bài mẫu", () -> load("Bài mẫu", () -> getAssets().open("ode_to_joy.musicxml")));
-        playButton = addButton(root, "Phát", this::togglePlay);
-        stopButton = addButton(root, "Dừng", this::stop);
+        addButton(root, "Open file", this::openPicker);
+        addButton(root, "Sample", () -> load("Sample", () -> getAssets().open("ode_to_joy.musicxml")));
+        playButton = addButton(root, "Play", this::togglePlay);
+        stopButton = addButton(root, "Stop", this::stop);
         setContentView(root);
         refresh();
     }
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
     private void load(String name, Source source) {
         int id = ++loadId;
         releasePlayer();
-        status.setText("Đang đọc…");
+        status.setText("Reading…");
         new Thread(() -> {
             try (InputStream in = source.open()) {
                 Score score = MusicXmlParser.parse(in);
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { if (id == loadId && !isDestroyed()) ready(name, score, midi); });
             } catch (Exception e) {
                 Log.e(TAG, "load failed", e);
-                runOnUiThread(() -> { if (id == loadId) status.setText("Không đọc được file: " + e.getMessage()); });
+                runOnUiThread(() -> { if (id == loadId) status.setText("Could not read the file: " + e.getMessage()); });
             }
         }).start();
     }
@@ -96,13 +96,13 @@ public class MainActivity extends Activity {
             p.setDataSource(midi.getPath());
             p.prepare();
             p.setOnCompletionListener(x -> { Log.i(TAG, "completed"); refresh(); });
-            status.setText(name + "\n" + score.notes.size() + " nốt, " + p.getDuration() / 1000 + " giây");
+            status.setText(name + "\n" + score.notes.size() + " notes, " + p.getDuration() / 1000 + " seconds");
             p.start();
             Log.i(TAG, "playing " + score.notes.size() + " notes, " + p.getDuration() + " ms");
         } catch (Exception e) {
             Log.e(TAG, "play failed", e);
             releasePlayer();
-            status.setText("Không phát được: " + e.getMessage());
+            status.setText("Could not play: " + e.getMessage());
         }
         refresh();
     }
@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         playButton.setEnabled(player != null);
         stopButton.setEnabled(player != null);
-        playButton.setText(player != null && player.isPlaying() ? "Tạm dừng" : "Phát");
+        playButton.setText(player != null && player.isPlaying() ? "Pause" : "Play");
     }
 
     private void releasePlayer() {

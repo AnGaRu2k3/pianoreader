@@ -32,9 +32,9 @@ const stage = (text) => self.postMessage({ type: "stage", text });
 const log = (text) => self.postMessage({ type: "log", text });
 
 async function boot() {
-  stage("Đang tải Python…");
+  stage("Loading Python…");
   const py = await loadPyodide({ stdout: log, stderr: log });
-  stage("Đang tải thư viện xử lý ảnh…");
+  stage("Loading image libraries…");
   await py.loadPackage(["numpy", "opencv-python", "pillow", "typing-extensions"]);
   const get = async (url) => {
     const r = await fetch(url);
@@ -79,9 +79,9 @@ def load_transformer():
     decoder_patch.install(config)
     staff_parsing_tromr.inference = Staff2Score(config)
 `);
-  stage("Đang nạp model tách ký hiệu…");
+  stage("Loading the symbol segmentation model…");
   py.runPython("load_segmentation()");
-  stage("Đang nạp model đọc nốt…");
+  stage("Loading the note reading model…");
   py.runPython("load_transformer()");
   self.postMessage({ type: "ready" });
   return py;

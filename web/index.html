@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -49,26 +49,26 @@
 <body>
   <header>
     <div class="group">
-      <button id="stop" class="icon" aria-label="Về đầu" title="Về đầu"><svg viewBox="0 0 24 24"><path d="M5 5h2v14H5zM20 5v14L8 12z"/></svg></button>
-      <button id="play" class="icon" aria-label="Phát" title="Phát (phím cách)"><svg viewBox="0 0 24 24"><path id="play-icon" d="M7 4v16l14-8z"/></svg></button>
+      <button id="stop" class="icon" aria-label="Back to start" title="Back to start"><svg viewBox="0 0 24 24"><path d="M5 5h2v14H5zM20 5v14L8 12z"/></svg></button>
+      <button id="play" class="icon" aria-label="Play" title="Play (Space)"><svg viewBox="0 0 24 24"><path id="play-icon" d="M7 4v16l14-8z"/></svg></button>
       <span id="time"></span>
     </div>
     <div class="group">
       <label for="bpm">BPM</label>
       <div class="bpm">
-        <button id="slower" aria-label="Chậm hơn">−</button>
+        <button id="slower" aria-label="Slower">−</button>
         <input id="bpm" type="number" min="30" max="240" value="100">
-        <button id="faster" aria-label="Nhanh hơn">+</button>
+        <button id="faster" aria-label="Faster">+</button>
       </div>
     </div>
     <div class="grow"></div>
     <div class="group">
-      <button id="effects">Hiệu ứng</button>
-      <button id="view" aria-pressed="false">Xem sheet</button>
-      <label class="open">Chọn ảnh<input id="file" type="file" accept="image/png,image/jpeg"></label>
+      <button id="effects">Effects</button>
+      <button id="view" aria-pressed="false">View sheet</button>
+      <label class="open">Choose image<input id="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
     </div>
   </header>
-  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Vị trí phát">
+  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Playback position">
   <main>
     <section id="stage">
       <canvas id="roll"></canvas>
@@ -76,9 +76,9 @@
       <div id="paper" hidden><div id="sheet"></div></div>
     </section>
     <aside>
-      <h1 id="title">Chưa có bản nhạc</h1>
+      <h1 id="title">No score yet</h1>
       <div id="status" role="status"></div>
-      <img id="photo" alt="Ảnh sheet đã chọn" hidden>
+      <img id="photo" alt="Selected sheet image" hidden>
     </aside>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@3.0.0/build/opensheetmusicdisplay.min.js" crossorigin="anonymous"></script>
