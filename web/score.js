@@ -25,8 +25,8 @@ const LEVEL = { pppp: 0.16, ppp: 0.22, pp: 0.3, p: 0.4, mp: 0.5, mf: 0.6, f: 0.7
 const PUSH = { sf: [0.88], sfz: [0.9], sffz: [0.97], fz: [0.88], rf: [0.82], rfz: [0.86], fp: [0.85, "p"], sfp: [0.9, "p"] };
 const DEFAULT_LEVEL = LEVEL.mf;
 const GRACE_SECONDS = 0.075;
-const ROLL_SECONDS = 0.1; // between notes of an arpeggiated chord, as MuseScore plays it
-const ROLL_MAX = 0.45; // a big chord rolls faster so it is not late
+const ROLL_SECONDS = 0.045; // between notes of an arpeggiated chord: a quick roll, well under a 16th
+const ROLL_MAX = 0.25; // a big chord rolls faster so it is not late
 const MARKS = ["staccato", "staccatissimo", "spiccato", "tenuto", "accent", "strong-accent", "fermata",
   "arpeggiate", "trill-mark", "mordent", "inverted-mordent", "turn", "inverted-turn"];
 

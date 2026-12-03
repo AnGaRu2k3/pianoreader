@@ -77,12 +77,16 @@ export class Roll {
       for (const n of score.notes) {
         const key = this.keys[n.pitch];
         if (!key) continue;
-        // Draw rolled chords and grace notes where they sound: shift is in seconds.
-        const shift = ((n.shift ?? 0) * player.bpm) / 60;
-        const bottom = y(n.start + shift), top = y(n.end);
+        // Draw rolled chords and grace notes where they sound, as MuseScore does: the
+        // whole bar moves by the note's shift (seconds), so a rolled chord stays
+        // staggered while it rings, and its keys light up one after another.
+        const perSecond = player.bpm / 60;
+        const start = n.start + (n.shift ?? 0) * perSecond;
+        const stop = n.secs ? start + n.secs * perSecond : n.end + (n.shift ?? 0) * perSecond;
+        const bottom = y(start), top = y(stop);
         if (bottom < 0) break; // notes are sorted by start
         if (top > floor) continue;
-        const sounding = n.start <= pos && n.end > pos && pos > 0;
+        const sounding = start <= pos && stop > pos && pos > 0;
         if (sounding) active.add(n);
         const pad = key.w * 0.12, end = Math.min(bottom, floor);
         const c = coloursOf(n);
