@@ -2,6 +2,7 @@ import { parseScore } from "./score.js";
 import { Player, SOUNDS } from "./player.js";
 import { Roll } from "./roll.js";
 import { mergeScores } from "./merge.js";
+import { repairTiming } from "./repair.js";
 import { applyOctaveLines, KINDS } from "./ottava.js";
 import { openImage, imageBytes, thumbnail, looksWide, edit, FULL } from "./photo.js";
 
@@ -316,7 +317,7 @@ async function rebuild() {
   else if (pages[0].status === "done") rememberOctaves(pages[0].xml);
   // Bar numbers only match the printed ones once every page is in.
   const settled = !pages.some((p) => ["loading", "waiting", "reading"].includes(p.status));
-  xml = read.length ? applyOctaveLines(mergeScores(read), settled ? octaves.lines : []) : null;
+  xml = read.length ? applyOctaveLines(mergeScores(read.map(repairTiming)), settled ? octaves.lines : []) : null;
   $("oct-add").disabled = !settled;
   bars = xml ? (xml.match(/<measure[\s>]/g)?.length ?? 0) / Math.max(1, xml.match(/<part[\s>]/g)?.length ?? 1) : 0;
   $("save").disabled = !xml;

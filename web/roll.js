@@ -4,6 +4,12 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 const isBlack = (p) => BLACK.has(p % 12);
 const VISIBLE_SECONDS = 3.2; // how far ahead notes appear
 const MAX_PARTICLES = 900;
+// As in MuseScore's piano tutorial: right hand blue, left hand green.
+const COLOURS = {
+  right: { white: "#3cc8ff", black: "#1689d4", sounding: "#b8ecff", keyWhite: "#5cc9f5", keyBlack: "#1689d4" },
+  left: { white: "#6bff78", black: "#12c22b", sounding: "#b6ffb0", keyWhite: "#7fe08a", keyBlack: "#12c22b" },
+};
+const coloursOf = (n) => COLOURS[n.left ? "left" : "right"];
 
 export class Roll {
   constructor(canvas, player) {
@@ -77,7 +83,8 @@ export class Roll {
         const sounding = n.start <= pos && n.end > pos && pos > 0;
         if (sounding) active.add(n);
         const pad = key.w * 0.12, end = Math.min(bottom, floor);
-        g.fillStyle = sounding ? "#b6ffb0" : isBlack(n.pitch) ? "#12c22b" : "#6bff78";
+        const c = coloursOf(n);
+        g.fillStyle = sounding ? c.sounding : isBlack(n.pitch) ? c.black : c.white;
         g.beginPath();
         g.roundRect(key.x + pad, top, key.w - 2 * pad, Math.max(3, end - top - 2), 3);
         g.fill();
@@ -92,7 +99,7 @@ export class Roll {
 
     g.fillStyle = "#4d5861";
     g.fillRect(0, floor, w, 3);
-    this.drawKeys(floor + 6, new Set([...active].map((n) => n.pitch)));
+    this.drawKeys(floor + 6, new Map([...active].map((n) => [n.pitch, coloursOf(n)])));
   }
 
   emit(pitch, floor, count) {
@@ -132,7 +139,8 @@ export class Roll {
       for (let p = LOW; p <= HIGH; p++) {
         if (isBlack(p) !== black) continue;
         const { x, w } = this.keys[p], kh = black ? height * 0.63 : height;
-        g.fillStyle = down.has(p) ? (black ? "#12c22b" : "#7fe08a") : black ? "#24282c" : "#f4f9fc";
+        const c = down.get(p);
+        g.fillStyle = c ? (black ? c.keyBlack : c.keyWhite) : black ? "#24282c" : "#f4f9fc";
         g.beginPath();
         g.roundRect(x + (black ? 0 : 0.5), top, w - (black ? 0 : 1), kh, [0, 0, 3, 3]);
         g.fill();

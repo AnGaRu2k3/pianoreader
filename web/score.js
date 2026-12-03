@@ -240,7 +240,7 @@ function flatten(measures) {
         if (raw.rest) continue;
         const vel = velocity(state, raw);
         if (raw.grace) {
-          graces.push({ pitch: raw.pitch, start, end: start, vel: vel * 0.8, shift: raw.shift ?? -GRACE_SECONDS, secs: 0.11 });
+          graces.push({ pitch: raw.pitch, start, end: start, vel: vel * 0.8, shift: raw.shift ?? -GRACE_SECONDS, secs: 0.11, left: raw.staff > 1 });
           continue;
         }
         const key = `${p}/${raw.pitch}`;
@@ -267,6 +267,7 @@ function flatten(measures) {
     last.set(n.pitch, n);
     return true;
   });
+  delayRuns(notes);
   shareChordMarks(notes);
   notes = notes.flatMap(ornament);
   balance(notes);
@@ -275,7 +276,10 @@ function flatten(measures) {
   const byStart = (a, b) => a.start - b.start || a.pitch - b.pitch;
   articulate(notes.sort(byStart));
   notes = notes.concat(graces).sort(byStart);
-  for (const n of notes) delete n.raw;
+  for (const n of notes) {
+    if (n.raw) n.left = n.raw.staff > 1; // lower staff: left hand, coloured apart on the roll
+    delete n.raw;
+  }
   return { notes, bars, length };
 }
 
@@ -305,24 +309,112 @@ function velocity(state, raw) {
   return vel;
 }
 
+// A run under a held note usually starts with a short rest: the held note is struck
+// alone, then the run follows (16th rest, five 16ths under a dotted quarter). homr
+// sometimes puts that rest at the end of the run instead, so the run starts a note
+// early, together with the held note. Such a run is moved back by one note.
+function delayRuns(notes) {
+  const voices = new Map(); // part/staff/voice -> notes in time order
+  for (const n of notes) {
+    const k = `${n.part}/${n.raw.staff}/${n.raw.voice}`;
+    voices.set(k, [...(voices.get(k) ?? []), n]);
+  }
+  for (const voice of voices.values()) {
+    voice.sort((a, b) => a.start - b.start);
+    for (let i = 0; i < voice.length; ) {
+      const d = voice[i].end - voice[i].start;
+      let j = i + 1;
+      while (j < voice.length && voice[j].raw.start > 1e-6 && Math.abs(voice[j].start - voice[j - 1].end) < 1e-6 &&Math.abs(voice[j].end - voice[j].start - d) < 1e-6) j++;
+      const run = voice.slice(i, j), t = run[0].start, end = run.at(-1).end;
+      const held = run.length >= 3 && d <= 0.5 && notes.some((o) =>
+        o.part === run[0].part && o.raw.staff === run[0].raw.staff && o.raw.voice !== run[0].raw.voice &&
+        Math.abs(o.start - t) < 1e-6 && Math.abs(o.end - (end + d)) < 1e-6);
+      const free = !voice.some((o) => o.start > end - 1e-6 && o.start < end + d - 1e-6);
+      if (held && free && voice.filter((o) => Math.abs(o.start - t) < 1e-6).length === 1) {
+        for (const n of run) { n.start += d; n.end += d; }
+      }
+      i = j;
+    }
+  }
+}
+
 // A chord of one hand, as the recogniser groups it: same part, staff and start.
 const chordKey = (n) => `${n.part}/${n.raw.staff}/${n.start}`;
 
 // The recogniser hangs an arpeggio or tremolo on one note of a chord, but the
 // sign is drawn for the whole chord of that hand.
+// It also sees tremolos that are not there, e.g. on a long chord held over running
+// notes. One hand cannot repeat a chord and play other notes meanwhile, so a
+// tremolo is dropped when the same hand starts another note during it.
 function shareChordMarks(notes) {
   const chords = new Map();
   for (const n of notes) chords.set(chordKey(n), [...(chords.get(chordKey(n)) ?? []), n]);
+  const byStart = [...notes].sort((a, b) => a.start - b.start);
+  const handMoves = (c) => byStart.some((o) => o.part === c.part && o.raw.staff === c.raw.staff && o.start > c.start + 1e-6 && o.start < c.end - 1e-6);
   for (const chord of chords.values()) {
     const arpeggio = chord.some((n) => n.raw.marks.has("arpeggiate"));
-    const tremolo = Math.max(...chord.map((n) => n.raw.tremolo ?? 0));
+    let tremolo = Math.max(...chord.map((n) => n.raw.tremolo ?? 0));
+    if (tremolo && handMoves(chord.reduce((a, b) => (b.end > a.end ? b : a)))) tremolo = 0;
     for (const n of chord) Object.assign(n, { arpeggio, tremolo });
+  }
+  pairTremolos([...chords.values()]);
+}
+
+// A two-note tremolo alternates fast between two chords instead of repeating one,
+// as in a bar of "chord ↔ the note an octave above" pairs. homr reads such a bar as
+// chord, note, chord, note with a tremolo sign on just one of them (or none on some
+// pairs). So when a hand's voice in a bar is made only of chord-then-higher-note
+// pairs, and any of them carries a tremolo sign, every pair in it alternates.
+function pairTremolos(chords) {
+  const groups = new Map(); // part/staff/voice/bar -> chords in time order
+  for (const c of chords) {
+    const n = c[0], bar = Math.round((n.start - n.raw.start) * 1000);
+    const key = `${n.part}/${n.raw.staff}/${n.raw.voice}/${bar}`;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => a[0].start - b[0].start);
+    if (group.length < 2 || group.length % 2) continue;
+    const pairs = [];
+    for (let i = 0; i < group.length; i += 2) {
+      const [c, n] = [group[i], group[i + 1]];
+      const top = Math.max(...c.map((x) => x.pitch)), low = Math.min(...c.map((x) => x.pitch));
+      const end = Math.max(...c.map((x) => x.end));
+      if (c.length < 2 || n.length !== 1 || Math.abs(n[0].start - end) > 1e-6) break;
+      if (n[0].pitch <= low || n[0].pitch - top > 12) break;
+      pairs.push([c, n]);
+    }
+    if (pairs.length * 2 !== group.length) continue;
+    const strokes = Math.max(...group.flat().map((x) => x.raw.tremolo ?? 0));
+    if (!strokes) continue;
+    // The pairs of such a bar are written with equal values; homr often misreads
+    // one, so share the time they cover out evenly.
+    // If they stop short of the hand's next chord (a misread value), they fill the gap.
+    const from = pairs[0][0][0].start, last = pairs.at(-1)[1][0].end, hand = (x) => `${x.part}/${x.raw.staff}`;
+    const next = Math.min(...chords.filter((o) => hand(o[0]) === hand(group[0][0]) && o[0].start >= last - 1e-6).map((o) => o[0].start));
+    const to = next < last + (last - from) / 2 ? next : last;
+    const span = (to - from) / pairs.length;
+    for (const [i, [c, [n]]] of pairs.entries()) {
+      const start = from + i * span, end = start + span;
+      for (const x of c) Object.assign(x, { tremolo: 0, alternate: { start, end, strokes, first: true } });
+      Object.assign(n, { tremolo: 0, alternate: { start, end, strokes, first: false } });
+    }
   }
 }
 
 // Tremolos, trills, mordents and turns become the notes a pianist plays.
 function ornament(n) {
   const m = n.raw.marks, length = n.end - n.start;
+  if (n.alternate) {
+    // Two-note tremolo: the chord takes the even strokes, its partner the odd ones.
+    const { start, end, strokes, first } = n.alternate;
+    const step = 0.5 / 2 ** (strokes - 1), count = Math.max(2, Math.round((end - start) / step));
+    const out = [];
+    for (let i = first ? 0 : 1; i < count; i += 2) {
+      out.push({ ...n, start: start + i * step, end: start + (i + 1) * step, vel: n.vel * (i < 2 ? 1 : 0.88) });
+    }
+    return out;
+  }
   if (n.tremolo) {
     const step = 0.5 / 2 ** (n.tremolo - 1), count = Math.max(2, Math.round(length / step));
     return Array.from({ length: count }, (_, i) => ({
