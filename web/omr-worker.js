@@ -94,15 +94,16 @@ self.onmessage = async ({ data }) => {
     ready.catch((e) => self.postMessage({ type: "error", text: String(e?.message ?? e) }));
     return;
   }
+  const { id } = data; // which page, echoed back so several can be queued
   try {
     const py = await ready;
     py.FS.writeFile("/tmp/input.png", new Uint8Array(data.image)); // cv2 detects the real format
     const recognise = py.globals.get("recognise");
     const xml = recognise("/tmp/input.png");
     recognise.destroy();
-    self.postMessage({ type: "done", xml });
+    self.postMessage({ type: "done", id, xml });
   } catch (e) {
-    self.postMessage({ type: "error", text: String(e?.message ?? e) });
+    self.postMessage({ type: "error", id, text: String(e?.message ?? e) });
   }
 };
 

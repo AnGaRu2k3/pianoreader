@@ -1,12 +1,20 @@
 import { parseScore } from "./score.js";
 import { Player } from "./player.js";
 import { Roll } from "./roll.js";
+import { mergeScores } from "./merge.js";
+import { openImage, imageBytes, thumbnail, looksWide, edit, FULL } from "./photo.js";
 
 const $ = (id) => document.getElementById(id);
 const PLAY = "M7 4v16l14-8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
 const player = new Player(refresh);
 const roll = new Roll($("roll"), player);
-let omr, osmd, startedAt, clock, engineReady = false, staff = "";
+let omr, osmd, engineReady = false, engineError = null, staff = "", clock = null, xml = null, nextId = 1;
+
+// Pages in playing order. Each is recognised once; reordering or removing pages only
+// joins the results again. Editing a page reads it again.
+// { id, name, bitmap, rotate, crop, version, status: waiting|reading|done|error, xml, error, seconds, thumb }
+const pages = [];
+let reading = null; // { page, version, startedAt } while the recogniser works on a page
 
 function setStatus(message, isError = false) {
   $("status").textContent = message;
@@ -31,51 +39,252 @@ function refresh() {
 function startEngine() {
   omr = new Worker("omr-worker.js", { type: "module" });
   const ort = new Worker("ort-worker.js", { type: "module" });
-  omr.onerror = ort.onerror = (e) => fail("Could not start: " + (e.message || "a library failed to load, check your connection and reload the page"));
+  omr.onerror = ort.onerror = (e) => engineFailed("Could not start: " + (e.message || "a library failed to load, check your connection and reload the page"));
   omr.onmessage = ({ data }) => {
     if (data.type === "buffer") {
       const channel = new MessageChannel();
       ort.postMessage({ port: channel.port1, buffer: data.buffer }, [channel.port1]);
       omr.postMessage({ port: channel.port2 }, [channel.port2]);
     } else if (data.type === "stage") {
-      if (!clock) setStatus(data.text);
+      if (!reading) setStatus(data.text);
     } else if (data.type === "ready") {
       engineReady = true;
-      if (!clock) setStatus("Ready. Choose a sheet music image.");
+      showProgress();
     } else if (data.type === "log") {
       console.log(data.text);
       const m = /Running TrOmr inference on staff image (\d+)/.exec(data.text);
-      if (m) staff = `, reading staff ${Number(m[1]) + 1}`;
-    } else if (data.type === "error") {
+      if (m) staff = `, staff ${Number(m[1]) + 1}`;
+    } else if (data.type === "error" && data.id === undefined) {
       console.error(data.text);
-      fail("Could not recognize the image: " + data.text.trim().split("\n").pop());
+      engineFailed("Could not start: " + data.text.trim().split("\n").pop());
     } else {
-      finish();
-      showScore(data.xml);
+      finishPage(data);
     }
   };
   player.loadSamples().catch((e) => console.warn(e.message)); // retried when Play is pressed
 }
 
-function finish() {
-  clearInterval(clock);
-  clock = null;
-  $("file").disabled = false;
-}
-
-function fail(message) {
-  finish();
+function engineFailed(message) {
+  engineError = message;
+  reading = null;
+  for (const p of pages) if (p.status !== "done") Object.assign(p, { status: "error", error: "Not read: the recogniser did not start." });
+  renderPages();
   setStatus(message, true);
 }
 
-async function showScore(xml) {
+// --- Pages -------------------------------------------------------------------
+
+async function addFiles(files) {
+  const images = [...files].filter((f) => f.type.startsWith("image/") || /\.(hei[cf]|jpe?g|png|webp)$/i.test(f.name));
+  if (!images.length) return;
+  for (const file of images) {
+    const page = { id: nextId++, name: file.name.replace(/\.[^.]+$/, ""), rotate: 0, crop: { ...FULL }, version: 0, status: "loading" };
+    pages.push(page);
+    renderPages();
+    try {
+      page.bitmap = await openImage(file);
+      page.thumb = await thumbnail(page);
+      if (page.status === "loading") page.status = "waiting";
+    } catch (e) {
+      Object.assign(page, { status: "error", error: e.message });
+    }
+    renderPages();
+    readNext();
+  }
+}
+
+async function readNext() {
+  if (reading || engineError) return;
+  const page = pages.find((p) => p.status === "waiting");
+  if (!page) return showProgress();
+  const job = (reading = { page, version: page.version, startedAt: Date.now() });
+  page.status = "reading";
+  staff = "";
+  renderPages();
+  clock ??= setInterval(showProgress, 1000);
+  showProgress();
   try {
-    const score = parseScore(xml);
-    player.load(score);
-    setStatus(`Done in ${Math.round((Date.now() - startedAt) / 1000)} seconds: ${score.notes.length} notes.`);
-    osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay("sheet", { autoResize: true, autoBeam: true, drawTitle: false, drawPartNames: false });
+    const image = await imageBytes(page);
+    omr.postMessage({ id: `${page.id}:${job.version}`, image }, [image]);
+  } catch (e) {
+    finishPage({ type: "error", id: `${page.id}:${job.version}`, text: e.message });
+  }
+}
+
+function finishPage({ type, id, xml: pageXml, text }) {
+  const job = reading;
+  reading = null;
+  const [pageId, version] = String(id).split(":").map(Number);
+  const page = pages.find((p) => p.id === pageId);
+  // Removed or edited while it was being read: drop the old result.
+  if (page && page.version === version && job?.page === page) {
+    page.seconds = Math.round((Date.now() - job.startedAt) / 1000);
+    if (type === "done") Object.assign(page, { status: "done", xml: pageXml, error: null });
+    else {
+      console.error(text);
+      Object.assign(page, { status: "error", error: "Could not read this page: " + text.trim().split("\n").pop() });
+    }
+    rebuild();
+  }
+  renderPages();
+  readNext();
+}
+
+function showProgress() {
+  if (engineError) return;
+  const done = pages.filter((p) => p.status === "done").length;
+  if (reading) {
+    const n = pages.indexOf(reading.page) + 1, s = Math.round((Date.now() - reading.startedAt) / 1000);
+    const waiting = engineReady ? "Reading" : "Finishing library downloads, then reading";
+    setStatus(`${waiting} page ${n} of ${pages.length}… ${s} seconds${staff}`);
+    const state = document.querySelector(`[data-id="${reading.page.id}"] .state`);
+    if (state) state.textContent = `Reading… ${s} s${staff}`;
+    return;
+  }
+  clearInterval(clock);
+  clock = null;
+  if (!pages.length) setStatus(engineReady ? "Ready. Add photos or scans of sheet music, one page each, in order." : "Loading…");
+  else if (player.score) setStatus(`${done} of ${pages.length} page${pages.length > 1 ? "s" : ""} read: ${player.score.notes.length} notes.`);
+  else setStatus("No page could be read. Try a sharper, straighter photo, or crop it to the music.", true);
+}
+
+function stateText(p) {
+  if (p.status === "loading") return "Opening photo…";
+  if (p.status === "waiting") return "Waiting to be read";
+  if (p.status === "reading") return "Reading…";
+  if (p.status === "error") return p.error;
+  const tip = looksWide(p) ? " Wide photo: if it shows two pages, use Edit → Split in two." : "";
+  return `Read in ${p.seconds} s.${tip}`;
+}
+
+function renderPages() {
+  $("pages").replaceChildren(...pages.map((p, i) => {
+    const li = document.createElement("li");
+    li.className = "page";
+    li.dataset.id = p.id;
+    const tools = [
+      ["↑", "Move up", i > 0, () => move(i, -1)],
+      ["↓", "Move down", i < pages.length - 1, () => move(i, 1)],
+      ["Edit", "Turn, crop or split this photo", !!p.bitmap, () => editPage(p)],
+      ["✕", "Remove page", true, () => removePage(p)],
+    ].map(([label, title, enabled, action]) => {
+      const b = document.createElement("button");
+      Object.assign(b, { textContent: label, title, disabled: !enabled, onclick: action });
+      b.setAttribute("aria-label", `${title} ${i + 1}`);
+      return b;
+    });
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const name = document.createElement("b");
+    name.textContent = `${i + 1}. ${p.name}`;
+    const group = document.createElement("span");
+    group.className = "tools";
+    group.append(...tools);
+    meta.append(name, group);
+    const state = document.createElement("div");
+    state.className = `state ${p.status}`;
+    state.textContent = stateText(p);
+    if (p.thumb) {
+      const img = document.createElement("img");
+      Object.assign(img, { src: p.thumb, alt: `Page ${i + 1}`, title: "Edit this photo", onclick: () => p.bitmap && editPage(p) });
+      li.append(img);
+    }
+    li.append(meta, state);
+    return li;
+  }));
+  const title = pages[0]?.name.replace(/ \((left|right)\)$/, "");
+  $("title").textContent = pages.length ? (pages.length === 1 ? title : `${title} (${pages.length} pages)`) : "No score yet";
+  $("clear").disabled = !pages.length;
+  showProgress();
+}
+
+function move(i, by) {
+  [pages[i], pages[i + by]] = [pages[i + by], pages[i]];
+  renderPages();
+  rebuild();
+}
+
+function forget(page) {
+  if (page.thumb) URL.revokeObjectURL(page.thumb);
+}
+
+function removePage(page) {
+  forget(page);
+  pages.splice(pages.indexOf(page), 1);
+  if (!pages.some((p) => p.bitmap === page.bitmap)) page.bitmap?.close();
+  renderPages();
+  rebuild();
+  readNext();
+}
+
+async function editPage(page) {
+  const result = await edit(page);
+  if (!result) return;
+  const reread = async (p, crop) => {
+    Object.assign(p, { rotate: result.rotate, crop, status: "waiting", xml: null, error: null, version: p.version + 1 });
+    forget(p);
+    p.thumb = await thumbnail(p);
+  };
+  if (result.split) {
+    const second = { ...page, id: nextId++, name: `${page.name} (right)`, version: 0 };
+    page.name = page.name.replace(/ \(right\)$/, "") + " (left)";
+    await reread(page, result.split[0]);
+    await reread(second, result.split[1]);
+    pages.splice(pages.indexOf(page) + 1, 0, second);
+  } else {
+    await reread(page, result.crop);
+  }
+  renderPages();
+  rebuild();
+  readNext();
+}
+
+function clearAll() {
+  for (const p of pages) forget(p);
+  const bitmaps = new Set(pages.map((p) => p.bitmap));
+  pages.length = 0;
+  for (const b of bitmaps) b?.close();
+  renderPages();
+  rebuild();
+}
+
+// --- Score -------------------------------------------------------------------
+
+// Joins the pages read so far. Playback carries on from where it was.
+let builds = 0;
+async function rebuild() {
+  const build = ++builds;
+  const read = pages.filter((p) => p.status === "done").map((p) => p.xml);
+  xml = read.length ? mergeScores(read) : null;
+  $("save").disabled = !xml;
+  const wasPlaying = player.playing, at = player.current();
+  if (!xml) {
+    player.load(null);
+    osmd = null;
+    showSheet(false);
     $("sheet").replaceChildren();
-    await osmd.load(xml);
+    return showProgress();
+  }
+  let score;
+  try {
+    score = parseScore(xml);
+  } catch (e) {
+    console.error(e);
+    return setStatus("Could not play the score: " + e.message, true);
+  }
+  const first = !player.score;
+  player.load(score);
+  if (first && score.tempo) setBpm(score.tempo);
+  player.position = Math.min(at, score.length);
+  refresh();
+  if (wasPlaying) guarded(player.play());
+  showProgress();
+  try {
+    const sheet = new opensheetmusicdisplay.OpenSheetMusicDisplay("sheet", { autoResize: true, autoBeam: true, drawTitle: false, drawPartNames: false });
+    await sheet.load(xml);
+    if (build !== builds) return; // a newer join is on its way
+    $("sheet").replaceChildren();
+    osmd = sheet;
     osmd.zoom = 0.8;
     if (!$("paper").hidden) osmd.render();
   } catch (e) {
@@ -84,32 +293,21 @@ async function showScore(xml) {
   }
 }
 
+function saveXml() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" }));
+  a.download = `${pages[0]?.name ?? "score"}.musicxml`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function showSheet(on) {
   $("paper").hidden = !on;
   $("view").setAttribute("aria-pressed", on);
   if (on) osmd?.render(); // needs a visible container to know its width
 }
 
-$("file").onchange = async () => {
-  const file = $("file").files[0];
-  if (!file) return;
-  player.load(null);
-  osmd = null;
-  showSheet(false);
-  $("sheet").replaceChildren();
-  $("title").textContent = file.name.replace(/\.[^.]+$/, "");
-  $("photo").src = URL.createObjectURL(file);
-  $("photo").hidden = false;
-  $("file").disabled = true;
-  startedAt = Date.now();
-  staff = "";
-  const show = () => setStatus(`${engineReady ? "Recognizing" : "Finishing library downloads, then recognizing"}… ${Math.round((Date.now() - startedAt) / 1000)} seconds${staff}`);
-  clock = setInterval(show, 1000);
-  show();
-  const image = await file.arrayBuffer();
-  $("file").value = ""; // allow choosing the same picture again
-  omr.postMessage({ image }, [image]);
-};
+// --- Controls ----------------------------------------------------------------
 
 const guarded = (p) => Promise.resolve(p).catch((e) => setStatus(e.message, true));
 const toggle = () => (player.playing ? player.pause() : guarded(player.play()));
@@ -120,6 +318,13 @@ function setBpm(value) {
   guarded(player.setBpm(bpm));
 }
 
+$("file").onchange = () => {
+  const files = [...$("file").files];
+  $("file").value = ""; // allow choosing the same pictures again
+  addFiles(files);
+};
+$("save").onclick = saveXml;
+$("clear").onclick = clearAll;
 $("play").onclick = toggle;
 $("stop").onclick = () => player.stop();
 $("seek").oninput = () => guarded(player.seek((Number($("seek").value) / 1000) * player.score.length));
@@ -127,18 +332,43 @@ $("bpm").onchange = () => setBpm(Number($("bpm").value));
 $("slower").onclick = () => setBpm(player.bpm - 2);
 $("faster").onclick = () => setBpm(player.bpm + 2);
 $("view").onclick = () => showSheet($("paper").hidden);
+$("volume").value = player.volume;
+$("volume").oninput = () => player.setVolume(Number($("volume").value));
+$("reverb").setAttribute("aria-pressed", player.reverb);
+$("reverb").onclick = () => {
+  player.setReverb(!player.reverb);
+  $("reverb").setAttribute("aria-pressed", player.reverb);
+};
 $("effects").onclick = () => {
   roll.effects = !roll.effects;
   $("effects").setAttribute("aria-pressed", roll.effects);
 };
 $("effects").setAttribute("aria-pressed", roll.effects);
 document.onkeydown = (e) => {
-  if (e.code !== "Space" || e.repeat || /^(INPUT|BUTTON)$/.test(e.target.tagName) || !player.score) return;
+  if (e.code !== "Space" || e.repeat || /^(INPUT|BUTTON)$/.test(e.target.tagName) || $("editor").open || !player.score) return;
   e.preventDefault();
   toggle();
 };
 
+// Photos can also be dropped on the window or pasted (e.g. from a phone link app).
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
+document.ondragenter = (e) => { if (hasFiles(e)) { dragDepth++; $("drop").hidden = false; } };
+document.ondragleave = (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } };
+document.ondragover = (e) => { if (hasFiles(e)) e.preventDefault(); };
+document.ondrop = (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop").hidden = true;
+  if (!$("file").disabled) addFiles(e.dataTransfer.files);
+};
+document.onpaste = (e) => {
+  if (e.clipboardData?.files.length && !$("file").disabled) addFiles(e.clipboardData.files);
+};
+
 refresh();
+renderPages();
 if (self.crossOriginIsolated) {
   startEngine();
 } else {
