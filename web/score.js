@@ -25,7 +25,7 @@ const LEVEL = { pppp: 0.16, ppp: 0.22, pp: 0.3, p: 0.4, mp: 0.5, mf: 0.6, f: 0.7
 const PUSH = { sf: [0.88], sfz: [0.9], sffz: [0.97], fz: [0.88], rf: [0.82], rfz: [0.86], fp: [0.85, "p"], sfp: [0.9, "p"] };
 const DEFAULT_LEVEL = LEVEL.mf;
 const GRACE_SECONDS = 0.075;
-const ROLL_SECONDS = 0.035; // between notes of an arpeggiated chord
+const ROLL_SECONDS = 0.03; // between notes of an arpeggiated chord
 const MARKS = ["staccato", "staccatissimo", "spiccato", "tenuto", "accent", "strong-accent", "fermata",
   "arpeggiate", "trill-mark", "mordent", "inverted-mordent", "turn", "inverted-turn"];
 
@@ -93,6 +93,7 @@ function readPart(part, p, measures, info) {
             pitch: 12 * (octave + 1) + STEPS[step] + Math.round(num(pitch, "alter", 0)) + transpose,
             step, octave, fifths, transpose, start, duration, voice, legato, marks,
             staff: num(e, "staff", 1),
+            tremolo: readTremolo(e),
             tieStart: false, tieStop: false,
           };
           if (grace) {
@@ -139,6 +140,17 @@ function placeGraces(groups) {
   if (!groups?.length) return;
   groups.forEach((group, i) => group.forEach((g) => (g.shift = -(groups.length - i) * GRACE_SECONDS)));
   groups.length = 0;
+}
+
+// Strokes through the stem (1 to 4): the note is repeated in 8ths, 16ths, 32nds...
+// homr marks every tremolo as one half of a two-note tremolo (start/stop), but in
+// piano music the common one is on a single note or chord, so all are played so.
+function readTremolo(note) {
+  for (const notations of kids(note, "notations")) {
+    const t = notations.getElementsByTagName("tremolo")[0];
+    if (t) return Math.min(4, Math.max(1, Number(t.textContent) || 3));
+  }
+  return 0;
 }
 
 function readMarks(note) {
@@ -255,6 +267,7 @@ function flatten(measures) {
     last.set(n.pitch, n);
     return true;
   });
+  shareChordMarks(notes);
   notes = notes.flatMap(ornament);
   balance(notes);
   roll(notes);
@@ -292,9 +305,30 @@ function velocity(state, raw) {
   return vel;
 }
 
-// Trills, mordents and turns become the notes a pianist plays.
+// A chord of one hand, as the recogniser groups it: same part, staff and start.
+const chordKey = (n) => `${n.part}/${n.raw.staff}/${n.start}`;
+
+// The recogniser hangs an arpeggio or tremolo on one note of a chord, but the
+// sign is drawn for the whole chord of that hand.
+function shareChordMarks(notes) {
+  const chords = new Map();
+  for (const n of notes) chords.set(chordKey(n), [...(chords.get(chordKey(n)) ?? []), n]);
+  for (const chord of chords.values()) {
+    const arpeggio = chord.some((n) => n.raw.marks.has("arpeggiate"));
+    const tremolo = Math.max(...chord.map((n) => n.raw.tremolo ?? 0));
+    for (const n of chord) Object.assign(n, { arpeggio, tremolo });
+  }
+}
+
+// Tremolos, trills, mordents and turns become the notes a pianist plays.
 function ornament(n) {
   const m = n.raw.marks, length = n.end - n.start;
+  if (n.tremolo) {
+    const step = 0.5 / 2 ** (n.tremolo - 1), count = Math.max(2, Math.round(length / step));
+    return Array.from({ length: count }, (_, i) => ({
+      ...n, start: n.start + i * step, end: n.start + (i + 1) * step, vel: n.vel * (i === 0 ? 1 : i % 2 ? 0.85 : 0.92),
+    }));
+  }
   const upper = () => neighbour(n, 1), lower = () => neighbour(n, -1);
   let seq = null;
   if (m.has("trill-mark")) {
@@ -349,13 +383,12 @@ function balance(notes) {
   }
 }
 
-// Arpeggiated chords roll upwards.
+// Arpeggiated chords roll upwards, each hand on its own, as both hands start together.
 function roll(notes) {
   const chords = new Map();
   for (const n of notes) {
-    if (!n.raw.marks.has("arpeggiate")) continue;
-    const key = `${n.part}/${n.start}`;
-    chords.set(key, [...(chords.get(key) ?? []), n]);
+    if (!n.arpeggio) continue;
+    chords.set(chordKey(n), [...(chords.get(chordKey(n)) ?? []), n]);
   }
   for (const chord of chords.values()) {
     chord.sort((a, b) => a.pitch - b.pitch).forEach((n, i) => (n.shift = (n.shift ?? 0) + i * ROLL_SECONDS));
