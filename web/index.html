@@ -41,6 +41,15 @@
     select { font: inherit; color: #e8eaed; background: #262b31; border: 1px solid #3b424a; border-radius: 6px; padding: 4px 6px; }
     .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .actions button, .actions .open { padding: 4px 12px; font-size: 13px; }
+    #octaves { margin-bottom: 14px; background: #22272c; border: 1px solid #2f363d; border-radius: 8px; padding: 6px 10px; }
+    #octaves summary { cursor: pointer; font-weight: 600; }
+    #octaves p { color: #a7adb4; font-size: 12px; margin: 6px 0; }
+    .octave-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .octave-form input { width: 52px; font: inherit; color: inherit; background: #262b31; border: 1px solid #3b424a; border-radius: 6px; padding: 3px 5px; }
+    .octave-form select { max-width: 100%; }
+    .octave-form button, #oct-list button { padding: 2px 10px; }
+    #oct-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+    #oct-list li { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; }
     #pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
     .page { background: #22272c; border: 1px solid #2f363d; border-radius: 8px; overflow: hidden; }
     .page img { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #fff; cursor: zoom-in; }
@@ -108,6 +117,21 @@
         <button id="save" disabled title="Download the recognised music, e.g. to fix mistakes in MuseScore">Save MusicXML</button>
         <button id="clear" disabled>Remove all</button>
       </div>
+      <details id="octaves" hidden>
+        <summary>Octave lines (8va / 8vb)</summary>
+        <p>The recogniser cannot read 8va or 8vb lines. Add them here, with bar numbers as shown on <b>View sheet</b>.</p>
+        <div class="octave-form">
+          <label>Bars <input id="oct-from" type="number" min="1" aria-label="From bar"></label>
+          <label>to <input id="oct-to" type="number" min="1" aria-label="To bar"></label>
+          <select id="oct-staff" aria-label="Hand">
+            <option value="1">Right hand (upper staff)</option>
+            <option value="2">Left hand (lower staff)</option>
+          </select>
+          <select id="oct-kind" aria-label="Kind of line"></select>
+          <button id="oct-add">Add</button>
+        </div>
+        <ul id="oct-list"></ul>
+      </details>
       <ol id="pages" aria-label="Pages, in playing order"></ol>
     </aside>
   </main>

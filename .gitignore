@@ -6,3 +6,6 @@ local.properties
 __pycache__/
 # Personal test scores, not for publishing
 bai*.*
+
+# Sheet music for practice (copyrighted, not for publishing)
+song/

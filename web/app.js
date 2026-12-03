@@ -2,6 +2,7 @@ import { parseScore } from "./score.js";
 import { Player, SOUNDS } from "./player.js";
 import { Roll } from "./roll.js";
 import { mergeScores } from "./merge.js";
+import { applyOctaveLines, KINDS } from "./ottava.js";
 import { openImage, imageBytes, thumbnail, looksWide, edit, FULL } from "./photo.js";
 
 const $ = (id) => document.getElementById(id);
@@ -248,6 +249,62 @@ function clearAll() {
   rebuild();
 }
 
+// --- Octave lines ------------------------------------------------------------
+
+// Remembered per score: the same picture is always read the same way, so the first
+// page's MusicXML identifies the piece when it is opened again.
+const octaves = { key: null, lines: [] };
+let bars = 0;
+
+function rememberOctaves(firstXml) {
+  const key = firstXml ? `sheet2piano.octaves.${hash(firstXml)}` : null;
+  if (key === octaves.key) return;
+  octaves.key = key;
+  octaves.lines = key ? JSON.parse(localStorage.getItem(key) ?? "[]") : [];
+  renderOctaves();
+}
+
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+function saveOctaves() {
+  if (octaves.lines.length) localStorage.setItem(octaves.key, JSON.stringify(octaves.lines));
+  else localStorage.removeItem(octaves.key);
+  renderOctaves();
+  rebuild();
+}
+
+function renderOctaves() {
+  $("oct-list").replaceChildren(...octaves.lines.map((line, i) => {
+    const li = document.createElement("li");
+    const hand = line.staff === 1 ? "right hand" : "left hand";
+    const bars = line.from === line.to ? `Bar ${line.from}` : `Bars ${line.from}–${line.to}`;
+    li.textContent = `${bars}, ${hand}: ${line.kind}`;
+    const remove = document.createElement("button");
+    Object.assign(remove, { textContent: "✕", title: "Remove this line", onclick: () => { octaves.lines.splice(i, 1); saveOctaves(); } });
+    remove.setAttribute("aria-label", `Remove ${li.textContent}`);
+    li.append(remove);
+    return li;
+  }));
+}
+
+function addOctave() {
+  const from = Math.round(Number($("oct-from").value)), to = Math.round(Number($("oct-to").value || from));
+  const staff = Number($("oct-staff").value), kind = $("oct-kind").value;
+  if (!(from >= 1 && to >= from && to <= bars)) {
+    return setStatus(`Bars must be between 1 and ${bars}, the first not after the last.`, true);
+  }
+  const clash = octaves.lines.find((l) => l.staff === staff && l.from <= to && from <= l.to);
+  if (clash) return setStatus(`Bars ${clash.from}–${clash.to} of that hand already have an octave line (${clash.kind}). Remove it first.`, true);
+  octaves.lines.push({ from, to, staff, kind });
+  octaves.lines.sort((a, b) => a.from - b.from || a.staff - b.staff);
+  $("oct-from").value = $("oct-to").value = "";
+  saveOctaves();
+}
+
 // --- Score -------------------------------------------------------------------
 
 // Joins the pages read so far. Playback carries on from where it was.
@@ -255,8 +312,15 @@ let builds = 0;
 async function rebuild() {
   const build = ++builds;
   const read = pages.filter((p) => p.status === "done").map((p) => p.xml);
-  xml = read.length ? mergeScores(read) : null;
+  if (!pages.length) rememberOctaves(null);
+  else if (pages[0].status === "done") rememberOctaves(pages[0].xml);
+  // Bar numbers only match the printed ones once every page is in.
+  const settled = !pages.some((p) => ["loading", "waiting", "reading"].includes(p.status));
+  xml = read.length ? applyOctaveLines(mergeScores(read), settled ? octaves.lines : []) : null;
+  $("oct-add").disabled = !settled;
+  bars = xml ? (xml.match(/<measure[\s>]/g)?.length ?? 0) / Math.max(1, xml.match(/<part[\s>]/g)?.length ?? 1) : 0;
   $("save").disabled = !xml;
+  $("octaves").hidden = !xml;
   const wasPlaying = player.playing, at = player.current();
   if (!xml) {
     player.load(null);
@@ -324,6 +388,9 @@ $("file").onchange = () => {
   addFiles(files);
 };
 $("save").onclick = saveXml;
+$("oct-kind").replaceChildren(...Object.entries(KINDS).map(([id, k]) => new Option(k.label, id)));
+$("oct-add").onclick = addOctave;
+for (const id of ["oct-from", "oct-to"]) $(id).onkeydown = (e) => e.key === "Enter" && addOctave();
 $("clear").onclick = clearAll;
 $("play").onclick = toggle;
 $("stop").onclick = () => player.stop();
