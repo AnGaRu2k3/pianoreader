@@ -1,6 +1,6 @@
 # Bàn giao: làm tiếp trên máy Mac
 
-Cập nhật 03/12/2026, trên Windows 11. Bản mới nhất nằm ở nhánh `multi-page-photos-better-sound` (chưa merge vào `main`): đọc nhiều trang, sửa ảnh chụp sách, âm thanh mới.
+Cập nhật 03/12/2026, trên Windows 11. Mã nguồn ở nhánh `main`: đọc nhiều trang, sửa ảnh chụp sách, âm thanh mới với nhiều lựa chọn tiếng.
 
 ## 1. Chạy trên Mac
 
@@ -9,7 +9,6 @@ Cần git, Python 3, có mạng. Bản clone chiếm khoảng 320 MB (model nằ
 ```bash
 git clone https://github.com/AnGaRu2k3/pianoreader.git sheet2piano
 cd sheet2piano
-git checkout multi-page-photos-better-sound   # bỏ dòng này khi nhánh đã merge
 python3 web/serve.py 8123
 ```
 
