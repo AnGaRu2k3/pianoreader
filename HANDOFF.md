@@ -60,7 +60,7 @@ Luồng web: một hoặc nhiều ảnh (mỗi ảnh một trang) → homr (Pyth
 | `web/ort-worker.js` | Chạy model ONNX bằng onnxruntime-web |
 | `web/decoder_patch.py` | Thay vòng giải mã của homr bằng một lần gọi `decoder_loop.onnx` |
 | `web/score.js` | MusicXML → nốt (bản port của `MusicXmlParser.java`, thêm phần biểu cảm, xem mục 4) |
-| `web/player.js` | Phát tiếng piano Salamander: 30 sample, lực bấm, reverb, compressor |
+| `web/player.js` | Phát nhạc với 7 lựa chọn tiếng (5 bộ sample, 2 tiếng tổng hợp), lực bấm, reverb, compressor |
 | `web/roll.js` | Nốt rơi, bàn phím 88 phím, hiệu ứng |
 | `web/models/` | Model segnet, encoder, decoder_loop |
 | `tools/make_decoder_loop.py` | Tạo lại `decoder_loop.onnx` từ decoder gốc |
@@ -72,9 +72,9 @@ Luồng web: một hoặc nhiều ảnh (mỗi ảnh một trang) → homr (Pyth
 - Giới hạn 4 luồng là cố ý: 8 luồng bị nghẽn khi máy bận (ghi chú trong `ort-worker.js`). Các số này đo trên Windows, Mac có thể khác.
 - Worker Python bị chặn bằng `Atomics.wait` khi chờ model; dữ liệu trả về qua SharedArrayBuffer theo khối 8 MB.
 - `score.js` và `MusicXmlParser.java` cùng logic đọc nốt, lặp lại và dấu nối: sửa một bên thì xem bên kia. Riêng phần biểu cảm chỉ có ở bản web, Android chưa có: dynamics (p, f, sfz…) → lực bấm; accent, staccato, tenuto, luyến (slur) → độ to và độ dài nốt; nốt hoa mỹ (grace) phát ngay trước nốt chính; trill/mordent/turn bung thành các nốt thật theo khoá; hợp âm rải (arpeggiate) rải từ dưới lên; fermata giãn thời gian; tempo đọc từ `<sound tempo>` hoặc `<metronome>` nếu có.
-- Âm thanh: 30 sample Salamander (cách nhau 3 nửa cung, A0–C8, khoảng 4–5 MB), lowpass theo lực bấm, pan theo cao độ, reverb tự tạo (không tải file), compressor chống vỡ tiếng. Âm lượng và bật/tắt reverb lưu trong `localStorage`.
+- Âm thanh: menu **Sound** có 7 tiếng, khai báo trong mảng `SOUNDS` của `player.js`. Grand piano (mặc định, 30 sample Salamander cách nhau 3 nửa cung, A0–C8), Piano 2, Organ, Harp, Nylon guitar (bộ tonejs-instruments, CC-BY 3.0) và Electric piano, Music box (tổng hợp bằng Web Audio, không tải gì). Sample của một tiếng chỉ tải khi chọn tiếng đó lần đầu. Khi tải, độ to các bộ được cân bằng tự động theo RMS nửa giây đầu của sample, rồi chỉnh thêm bằng `gain`: đã đo bằng OfflineAudioContext, cả 7 tiếng to gần bằng nhau và Grand piano giữ đúng độ to cũ. Lowpass theo lực bấm (piano, harp, guitar), pan theo cao độ, reverb tự tạo (không tải file), compressor chống vỡ tiếng. Tiếng đã chọn, âm lượng và reverb lưu trong `localStorage`; đổi tiếng khi đang phát thì phát tiếp từ chỗ cũ.
 - Nhiều trang: mỗi trang nhận dạng một lần; đổi thứ tự hoặc xoá chỉ gộp lại, sửa ảnh thì đọc lại trang đó. Gộp theo chỉ số part: part i của mọi trang nối vào part i.
-- Thư viện tải từ CDN với phiên bản cố định: Pyodide 314.0.8, onnxruntime-web 1.31.1, OSMD 3.0.0. Tiếng piano tải từ `tonejs.github.io`.
+- Thư viện tải từ CDN với phiên bản cố định: Pyodide 314.0.8, onnxruntime-web 1.31.1, OSMD 3.0.0. Sample tải từ `tonejs.github.io` (Salamander) và `nbrosowsky.github.io` (tonejs-instruments).
 - Giới hạn: chưa theo D.C./D.S./Coda (model homr cũng không nhận dạng chúng); bỏ qua nốt cue và tremolo. homr không đọc chữ tempo (ví dụ "♩ = 92"), pedal, hairpin cresc./dim., 8va, số ngón tay: ảnh từ homr luôn bắt đầu ở BPM 100.
 - Ảnh HEIC (iPhone) không mở được trong Chrome: cần lưu thành JPEG. Điện thoại không dùng thẳng được qua địa chỉ LAN vì SharedArrayBuffer cần HTTPS hoặc localhost: chụp bằng điện thoại rồi chuyển ảnh sang máy tính.
 - homr và model theo AGPL-3.0, xem `web/README.md`.

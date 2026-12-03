@@ -1,5 +1,5 @@
 import { parseScore } from "./score.js";
-import { Player } from "./player.js";
+import { Player, SOUNDS } from "./player.js";
 import { Roll } from "./roll.js";
 import { mergeScores } from "./merge.js";
 import { openImage, imageBytes, thumbnail, looksWide, edit, FULL } from "./photo.js";
@@ -332,6 +332,21 @@ $("bpm").onchange = () => setBpm(Number($("bpm").value));
 $("slower").onclick = () => setBpm(player.bpm - 2);
 $("faster").onclick = () => setBpm(player.bpm + 2);
 $("view").onclick = () => showSheet($("paper").hidden);
+$("sound").replaceChildren(...SOUNDS.map((s) => new Option(s.label, s.id, false, s === player.sound)));
+$("sound").onchange = async () => {
+  const sound = SOUNDS.find((s) => s.id === $("sound").value);
+  const needsDownload = !sound.synth && !player.banks.has(sound.id);
+  $("sound").disabled = true;
+  if (needsDownload) setStatus(`Loading the ${sound.label} sound…`);
+  try {
+    await player.setSound(sound.id);
+    if (needsDownload) showProgress();
+  } catch (e) {
+    setStatus(e.message, true);
+  } finally {
+    $("sound").disabled = false;
+  }
+};
 $("volume").value = player.volume;
 $("volume").oninput = () => player.setVolume(Number($("volume").value));
 $("reverb").setAttribute("aria-pressed", player.reverb);
