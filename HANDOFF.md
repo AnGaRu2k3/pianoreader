@@ -1,6 +1,6 @@
 # Bàn giao: làm tiếp trên máy Mac
 
-Cập nhật 02/12/2026, trên Windows 11. Mã nguồn tương ứng commit `ff5c2f1` (nhánh `main`).
+Cập nhật 03/12/2026, trên Windows 11. Bản mới nhất nằm ở nhánh `multi-page-photos-better-sound` (chưa merge vào `main`): đọc nhiều trang, sửa ảnh chụp sách, âm thanh mới.
 
 ## 1. Chạy trên Mac
 
@@ -9,10 +9,11 @@ Cần git, Python 3, có mạng. Bản clone chiếm khoảng 320 MB (model nằ
 ```bash
 git clone https://github.com/AnGaRu2k3/pianoreader.git sheet2piano
 cd sheet2piano
+git checkout multi-page-photos-better-sound   # bỏ dòng này khi nhánh đã merge
 python3 web/serve.py 8123
 ```
 
-Mở http://localhost:8123, đợi "Ready", bấm **Choose image**, nhận dạng xong thì bấm **Play** (hoặc phím cách).
+Mở http://localhost:8123, đợi "Ready", bấm **Add pages** (chọn được nhiều ảnh, mỗi ảnh một trang, theo thứ tự; cũng kéo thả hoặc dán được), nhận dạng xong thì bấm **Play** (hoặc phím cách). Ảnh chụp sách: bấm **Edit** trên trang để xoay, cắt, hoặc **Split in two** nếu ảnh chụp cả hai trang sách mở.
 
 - Chưa có `python3`: chạy `xcode-select --install`.
 - Không mở thẳng `web/index.html`: cần header COOP/COEP do `serve.py` gửi để có SharedArrayBuffer.
@@ -46,18 +47,20 @@ Dùng Claude Code trên Mac: `.claude/launch.json` nằm ngoài repo (thư mục
 
 ## 3. Cấu trúc
 
-Luồng web: ảnh → homr (Python chạy trong trình duyệt) → MusicXML → danh sách nốt → phát và vẽ nốt rơi.
+Luồng web: một hoặc nhiều ảnh (mỗi ảnh một trang) → homr (Python chạy trong trình duyệt), từng trang một → MusicXML từng trang → gộp → danh sách nốt → phát và vẽ nốt rơi.
 
 | File | Việc |
 |---|---|
 | `web/serve.py` | Server tĩnh, thêm header COOP/COEP |
-| `web/index.html`, `web/app.js` | Giao diện, điều phối worker, hiện sheet bằng OpenSheetMusicDisplay |
+| `web/index.html`, `web/app.js` | Giao diện, danh sách trang và hàng đợi nhận dạng, hiện sheet bằng OpenSheetMusicDisplay |
+| `web/photo.js` | Mở ảnh theo hướng EXIF, xoay, cắt, tách ảnh đôi trang sách, thu nhỏ (cạnh dài ≤ 3200 px) trước khi nhận dạng |
+| `web/merge.js` | Gộp MusicXML các trang: nối ô nhịp, đánh số lại, bỏ khoá/nhịp/clef lặp ở chỗ nối |
 | `web/omr-worker.js` | Chạy Pyodide và homr 0.7.1 (`vendor/homr.zip`) |
 | `web/ort_shim.py` | Giả lập `onnxruntime` cho homr, chuyển lệnh sang `ort-worker.js` |
 | `web/ort-worker.js` | Chạy model ONNX bằng onnxruntime-web |
 | `web/decoder_patch.py` | Thay vòng giải mã của homr bằng một lần gọi `decoder_loop.onnx` |
-| `web/score.js` | MusicXML → nốt (bản port của `MusicXmlParser.java`) |
-| `web/player.js` | Phát tiếng piano Salamander |
+| `web/score.js` | MusicXML → nốt (bản port của `MusicXmlParser.java`, thêm phần biểu cảm, xem mục 4) |
+| `web/player.js` | Phát tiếng piano Salamander: 30 sample, lực bấm, reverb, compressor |
 | `web/roll.js` | Nốt rơi, bàn phím 88 phím, hiệu ứng |
 | `web/models/` | Model segnet, encoder, decoder_loop |
 | `tools/make_decoder_loop.py` | Tạo lại `decoder_loop.onnx` từ decoder gốc |
@@ -68,9 +71,12 @@ Luồng web: ảnh → homr (Python chạy trong trình duyệt) → MusicXML �
 - Segnet và encoder chạy WebGPU (không có thì về CPU). Decoder cố ý chạy CPU: ghi chú trong mã là GPU chậm hơn khoảng 6 lần.
 - Giới hạn 4 luồng là cố ý: 8 luồng bị nghẽn khi máy bận (ghi chú trong `ort-worker.js`). Các số này đo trên Windows, Mac có thể khác.
 - Worker Python bị chặn bằng `Atomics.wait` khi chờ model; dữ liệu trả về qua SharedArrayBuffer theo khối 8 MB.
-- `score.js` và `MusicXmlParser.java` cùng logic: sửa một bên thì xem bên kia.
+- `score.js` và `MusicXmlParser.java` cùng logic đọc nốt, lặp lại và dấu nối: sửa một bên thì xem bên kia. Riêng phần biểu cảm chỉ có ở bản web, Android chưa có: dynamics (p, f, sfz…) → lực bấm; accent, staccato, tenuto, luyến (slur) → độ to và độ dài nốt; nốt hoa mỹ (grace) phát ngay trước nốt chính; trill/mordent/turn bung thành các nốt thật theo khoá; hợp âm rải (arpeggiate) rải từ dưới lên; fermata giãn thời gian; tempo đọc từ `<sound tempo>` hoặc `<metronome>` nếu có.
+- Âm thanh: 30 sample Salamander (cách nhau 3 nửa cung, A0–C8, khoảng 4–5 MB), lowpass theo lực bấm, pan theo cao độ, reverb tự tạo (không tải file), compressor chống vỡ tiếng. Âm lượng và bật/tắt reverb lưu trong `localStorage`.
+- Nhiều trang: mỗi trang nhận dạng một lần; đổi thứ tự hoặc xoá chỉ gộp lại, sửa ảnh thì đọc lại trang đó. Gộp theo chỉ số part: part i của mọi trang nối vào part i.
 - Thư viện tải từ CDN với phiên bản cố định: Pyodide 314.0.8, onnxruntime-web 1.31.1, OSMD 3.0.0. Tiếng piano tải từ `tonejs.github.io`.
-- Giới hạn đã ghi trong mã: chưa theo D.C./D.S./Coda; bỏ qua nốt hoa mỹ (grace) và nốt cue. Tempo trong MusicXML không được đọc, BPM mặc định 100.
+- Giới hạn: chưa theo D.C./D.S./Coda (model homr cũng không nhận dạng chúng); bỏ qua nốt cue và tremolo. homr không đọc chữ tempo (ví dụ "♩ = 92"), pedal, hairpin cresc./dim., 8va, số ngón tay: ảnh từ homr luôn bắt đầu ở BPM 100.
+- Ảnh HEIC (iPhone) không mở được trong Chrome: cần lưu thành JPEG. Điện thoại không dùng thẳng được qua địa chỉ LAN vì SharedArrayBuffer cần HTTPS hoặc localhost: chụp bằng điện thoại rồi chuyển ảnh sang máy tính.
 - homr và model theo AGPL-3.0, xem `web/README.md`.
 
 ## 5. Tạo lại decoder (chỉ khi sửa `tools/make_decoder_loop.py`)
@@ -95,17 +101,21 @@ Các phiên bản trên lấy từ `.venv` Windows (Python 3.14.6). Python có s
 
 ## 7. Trạng thái
 
-Đã kiểm tra trên Windows ngày 02/12/2026:
+Đã kiểm tra trên Windows ngày 03/12/2026 (Chrome):
 
-- Server chạy, trang load, `crossOriginIsolated` bật, engine nạp xong tới "Ready".
-- Console chỉ có cảnh báo ONNX Runtime về phân bổ node (bị hiện là error), không chặn khởi động.
+- Server chạy, engine tới "Ready", đủ 30 sample piano tải được.
+- Hai ảnh (`bai1.jpg`, `bai2.webp`) đọc lần lượt (17 s và 7 s) và gộp thành một bản; đổi thứ tự trang gộp lại ngay, không đọc lại.
+- Ảnh giả lập hai trang sách mở trên nền bàn: đọc nguyên ảnh thì lỗi; cắt rồi **Split in two** thì cả hai trang đọc được, sheet gộp đánh số ô nhịp liền mạch.
+- Nút xoay, kéo chọn vùng cắt, Esc để huỷ đều chạy.
+- `parseScore` với MusicXML tự tạo: dynamics, staccato, luyến, grace, accent, fermata, trill, hợp âm rải, tempo cho kết quả đúng.
+- Phát nhạc chạy, thời gian tăng; console chỉ có cảnh báo ONNX Runtime về phân bổ node (bị hiện là error).
 
-Chưa kiểm tra trong lần này: nhận dạng một ảnh từ đầu tới cuối, phát nhạc, build và test Android, mọi thứ trên Mac.
+Chưa kiểm tra: nghe thử bằng tai (chỉ kiểm tra trong trình duyệt tự động, không có loa), ảnh chụp sách thật bằng điện thoại, build và test Android, mọi thứ trên Mac.
 
 Mã không có TODO/FIXME và repo chưa ghi kế hoạch tính năng tiếp theo.
 
 Việc nên làm đầu tiên trên Mac:
 
 1. Chạy theo mục 1, xem có tới "Ready" không.
-2. Chọn một ảnh sheet, kiểm tra nhận dạng, phát, nút **View sheet**.
+2. Chọn vài ảnh sheet (thử cả ảnh chụp sách), kiểm tra nhận dạng, phát, nút **View sheet**, **Edit**.
 3. Ghi lại thời gian nhận dạng trên Mac rồi mới quyết định có đổi số luồng hay GPU/CPU.
