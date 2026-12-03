@@ -77,7 +77,9 @@ export class Roll {
       for (const n of score.notes) {
         const key = this.keys[n.pitch];
         if (!key) continue;
-        const bottom = y(n.start), top = y(n.end);
+        // Draw rolled chords and grace notes where they sound: shift is in seconds.
+        const shift = ((n.shift ?? 0) * player.bpm) / 60;
+        const bottom = y(n.start + shift), top = y(n.end);
         if (bottom < 0) break; // notes are sorted by start
         if (top > floor) continue;
         const sounding = n.start <= pos && n.end > pos && pos > 0;
